@@ -3,7 +3,7 @@
 - Created: 2026-11-25
 - Completed: {YYYY-MM-DD}
 - Branch: feature/fix-coreaudio-device-count
-- Polished: {YYYY-MM-DD}
+- Polished: 2026-11-29
 
 ## 目的
 
@@ -26,17 +26,25 @@
 macOS SDK の `AudioHardware.h` は `AudioObjectGetPropertyData` の `ioDataSize`
 について「入力時はバッファのサイズ、終了時はバッファのうち実際に使われた量を
 示す」と定義している。デバイス数が減少した場合、`dataSize` は更新されるが
-`deviceCount` は古いままである。配列の未初期化領域を `AudioObjectGetPropertyDataSize`
-や UID 取得の `AudioDeviceID` として使う。
+`deviceCount` は古いままである。未初期化領域の値を、
+`AudioObjectGetPropertyDataSize` に渡す `AudioDeviceID` や、UID 取得に使う
+`AudioDeviceID` として使う。
 
 ## 設計方針
 
-- `AudioObjectGetPropertyData` の成功後に
+- サイズ取得で得た `dataSize` を確保したサイズとして別の変数に保存し、
+  `AudioObjectGetPropertyData` の成功後にデータ取得後の `dataSize` から
   `deviceCount = dataSize / sizeof(AudioDeviceID)` を再計算する
 - 再計算した `deviceCount` だけをループする
-- `dataSize` が `sizeof(AudioDeviceID)` の倍数でない場合や、取得後の
-  `dataSize` が確保したサイズを超える場合は、その列挙をエラーにする
-- 取得後の件数が 0 の場合は、空のリストとして扱う
+- サイズ取得で得た `dataSize` が `sizeof(AudioDeviceID)` の倍数でない場合は、
+  `malloc` する前にエラーにする。データ取得後の `dataSize` が
+  `sizeof(AudioDeviceID)` の倍数でない場合や、確保したサイズを超える場合は、
+  `deviceIDs` を解放してエラーにする。`audio_coreaudio_enumerate_devices` は
+  -1 を返し、`find_device_by_uid` は `kAudioObjectUnknown` を返す
+- データ取得後の件数が 0 の場合、`audio_coreaudio_enumerate_devices` は
+  `*devices = NULL`、`*count = 0` を設定して 0 を返し、
+  `find_device_by_uid` は `kAudioObjectUnknown` を返す。どちらも `deviceIDs` を
+  解放する
 - `audio_coreaudio_enumerate_devices` と `find_device_by_uid` の両方に
   同じ修正を適用する
 - 必要なら `calloc` で配列をゼロ初期化する。ただし、再計算した件数だけを
@@ -46,9 +54,12 @@ macOS SDK の `AudioHardware.h` は `AudioObjectGetPropertyData` の `ioDataSize
 
 - `AudioObjectGetPropertyData` の後に再計算した `deviceCount` だけを
   ループしている
-- `dataSize` が `sizeof(AudioDeviceID)` の倍数でない場合と、取得後の
-  `dataSize` が確保サイズを超える場合に、列挙がエラーになる
+- サイズ取得で得た `dataSize` が `sizeof(AudioDeviceID)` の倍数でない場合と、
+  データ取得後の `dataSize` が `sizeof(AudioDeviceID)` の倍数でない場合、および
+  データ取得後の `dataSize` が確保サイズを超える場合に、列挙がエラーになる。
+  `audio_coreaudio_enumerate_devices` は -1、`find_device_by_uid` は
+  `kAudioObjectUnknown` を返す
 - `audio_coreaudio_enumerate_devices` と `find_device_by_uid` の両方で、
   未初期化の `AudioDeviceID` を読まない
-- ホットプラグを再現できる macOS 実機テスト、またはコードレビューで
-  サイズ取得とデータ取得の間の件数変化を確認する
+- ホットプラグを再現できる macOS 実機テスト、またはコードレビューで、
+  データ取得後の `dataSize` から再計算した件数だけをループしていることを確認する
