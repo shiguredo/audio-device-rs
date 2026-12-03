@@ -3,7 +3,7 @@
 - Created: 2026-11-02
 - Completed: {YYYY-MM-DD}
 - Branch: feature/fix-wasapi-playback-initialize-buffer-duration
-- Polished: 2026-11-03
+- Polished: 2026-12-04
 
 ## 目的
 
