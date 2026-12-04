@@ -3,7 +3,7 @@
 - Created: 2026-11-02
 - Completed: {YYYY-MM-DD}
 - Branch: feature/update-error-traits-and-derives
-- Polished: 2026-11-04
+- Polished: 2026-12-05
 
 ## 目的
 
@@ -23,9 +23,9 @@
 - `src/common.rs` の `AudioFrame` に `Debug` を追加する。`AudioFrame` は内部に FFI ポインタを持たないため derive する。
 - `src/common.rs` の `PlaybackFrame` に `PartialEq` / `Eq` を追加する。`Vec<u8>` と `AudioFormat` は `Eq` を実装しているため derive する。
 - `src/common.rs` の `AudioCaptureConfig` / `AudioPlaybackConfig` に `Debug` / `Clone` を追加する。`device_id: Option<String>` は `Clone` / `Debug` を実装しているため derive する。
-- `src/capture.rs` の `AudioCapture` / `AudioCaptureSession`、`src/playback.rs` の `AudioPlayback` / `AudioPlaybackSession`、`src/device.rs` の `AudioDevice` / `AudioDeviceList` に `Debug` を追加する。`FfiCaptureImpl` / `FfiPlaybackImpl` / `FfiDeviceImpl` / `FfiDeviceListImpl` は FFI ポインタやユーザーコールバックを含み derive できないため、公開アクセサ (`config` / `device_type` / `name` / `unique_id` / `as_slice`) を使った手実装にする。`Debug` 出力に内部の FFI ポインタやコールバックを含めない。
+- `src/capture.rs` の `AudioCapture` / `AudioCaptureSession`、`src/playback.rs` の `AudioPlayback` / `AudioPlaybackSession`、`src/device.rs` の `AudioDevice` / `AudioDeviceList` に `Debug` を追加する。これらのうち `AudioCapture` / `AudioPlayback` / `AudioDevice` / `AudioDeviceList` はバックエンド実装 (`FfiCaptureImpl` / `FfiPlaybackImpl` / `FfiDeviceImpl` / `FfiDeviceListImpl` と `WasapiCaptureImpl` / `WasapiPlaybackImpl` / `WasapiDeviceImpl` / `WasapiDeviceListImpl`) を内包しており、内側の型は FFI ポインタやユーザーコールバックを含む。内側の `Debug` をそのまま使うとポインタが出力される、または derive できないため、公開アクセサ (`config` / `device_type` / `name` / `unique_id` / `as_slice`) から取得した値だけを使った手実装にする。`AudioCaptureSession` / `AudioPlaybackSession` は `&mut AudioCapture` / `&mut AudioPlayback` を保持するため `AudioCapture` / `AudioPlayback` の `Debug` 実装後に derive できるが、出力を `config` に限定するため `config` を使った手実装にする。`Debug` 出力に内部の FFI ポインタやコールバックを含めない。
 - 公開 API の追加なので、`CHANGES.md` の `## develop` に `[ADD]` エントリを追加する。
-- `tests/test_error.rs` に `Error` の `PartialEq` / `Eq` を使った比較テストを、`tests/test_common.rs` に `AudioFrame` の `Debug`、`PlaybackFrame` の `PartialEq` / `Eq`、両 Config の `Debug` / `Clone` のテストを追加する。`AudioCapture` / `AudioPlayback` / `AudioDevice` / `AudioDeviceList` と各セッション型の `Debug` は、既存のテストで `format!("{:?}", ...)` を検証する。
+- `tests/test_error.rs` に `Error` の `PartialEq` / `Eq` を使った比較テストを追加する。`tests/test_common.rs` に `AudioFrame` の `Debug`、`PlaybackFrame` の `PartialEq` / `Eq`、両 Config の `Debug` / `Clone` のテストを追加する (`tests/test_common.rs` が存在しない場合は新規作成する)。`AudioCapture` / `AudioPlayback` / `AudioDevice` / `AudioDeviceList` と各セッション型の `Debug` は、現時点では `format!("{:?}", ...)` を使うテストが無いため、これらの型を生成している既存のテストに `format!("{:?}", ...)` の検証を追加する。デバイスが 0 件の場合、または `AudioCapture::new` / `AudioPlayback::new` / `start` が失敗した場合は Debug 検証をスキップし、構築できた場合だけ、出力に型名と公開アクセサから取得した値が含まれ、内部の FFI ポインタやコールバックが含まれないことを検証する。列挙エラーは既存のテストの扱いに従う。
 
 ## 完了条件
 
@@ -34,5 +34,6 @@
 - `PlaybackFrame` が `PartialEq` / `Eq` を実装し、比較できる。
 - `AudioCaptureConfig` / `AudioPlaybackConfig` が `Debug` / `Clone` を実装している。
 - `AudioCapture` / `AudioCaptureSession` / `AudioPlayback` / `AudioPlaybackSession` / `AudioDevice` / `AudioDeviceList` が `Debug` を実装し、その出力に内部の FFI ポインタやコールバックが含まれない。
-- 追加したトレイトを検証する単体テストが更新され、`cargo test --workspace` が通る。
+- 追加したトレイトを検証する単体テストが更新され、`cargo test --workspace` が通る。デバイスが無い環境でも、構築できなかった Debug 検証はスキップしてテストが通る。
+- `cargo fmt --all -- --check` と `cargo clippy --workspace --all-targets -- -D warnings` が通る。
 - `CHANGES.md` の `## develop` に `[ADD]` エントリが追加されている。
