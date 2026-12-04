@@ -3,7 +3,7 @@
 - Created: 2026-11-02
 - Completed: {YYYY-MM-DD}
 - Branch: feature/change-callback-panic-contract
-- Polished: 2026-11-04
+- Polished: 2026-12-05
 
 ## 目的
 
@@ -12,22 +12,26 @@
 ## 現状
 
 - macOS / Linux の `frame_callback` / `playback_callback` は `extern "C" fn` の中で利用者の `FnMut` を直接呼ぶため、panic するとプロセスが abort する。
-- WASAPI ではワーカースレッド上で panic するとスレッドだけが終了し、`running` は真のまま残り、`stop()` の `let _ = handle.join()` が panic を捨てるため利用者は異常を観測できない。取得済みバッファが `ReleaseBuffer` されないままにもなる。キャプチャでは以後のコールバックが呼ばれず、再生では無音になる。
+- WASAPI ではワーカースレッド上で panic するとスレッドだけが終了し、`running` は真のまま残り、`stop()` の `let _ = handle.join()` が panic を捨てるため API からはエラーとして観測できない。取得済みバッファが `ReleaseBuffer` されないままにもなる。キャプチャでは以後のコールバックが呼ばれず、再生は新しいデータが供給されず無音になる。
 - `AudioCapture::new*` / `AudioPlayback::new*` の rustdoc には panic 禁止の契約も挙動の記載も無い。
+- `skills/shiguredo-audio-device/SKILL.md` の「コールバックの契約」には、macOS / Linux の abort と Windows のワーカースレッド停止が既に書かれているが、公開 rustdoc には無い。
 - 過去に FFI 境界での `catch_unwind` 使用がプロジェクトオーナーに許可されず、コード変更を行わずに closed にした経緯がある (`issues/closed/0029-bug-extern-c-callback-panic.md`)。panic を契約として明文化する必要が生じた場合は別途扱うとされていた。
 
 ## 設計方針
 
-- `catch_unwind` の採否を先に決める。プロジェクトオーナーの許可が得られる場合は、macOS / Linux の `frame_callback` / `playback_callback` を `std::panic::catch_unwind(std::panic::AssertUnwindSafe(...))` で保護する。許可が得られない場合はコード変更を行わず、現状の挙動を契約として明記する。WASAPI のワーカースレッドは FFI 境界ではないため、`catch_unwind` を追加しない。
-- `catch_unwind` を入れる場合、panic を捕捉したらキャプチャはフレームを破棄し、再生は無音を返す。C API はコールバックのスレッド上からの `stop` を禁止しているため、コールバック内では `stop` を呼ばず、panic を捕捉したことを示すフラグを立てて以後のユーザーコールバック呼び出しを止める。実際のセッション停止は利用者が別スレッドから `AudioCaptureSession::stop` / `AudioPlaybackSession::stop` を呼ぶまで行わない。フラグは `start()` でリセットする。
-- WASAPI の `join()` の `Err` は panic の発生を示す。`stop()` の戻り値は `()` のまま、`Err` を検出してセッションを停止済みとして扱い、rustdoc に「コールバックの panic は `stop()` では報告されない」と明記する。
-- rustdoc は `AudioCapture::new*` / `AudioPlayback::new*` に最終的な panic 時の挙動を書き、`AudioCaptureSession::stop` / `AudioPlaybackSession::stop` には panic が報告されないことを書く。`issues/0072-doc-public-api-contracts.md` と重複する panic の記述は、本 issue ではコールバック panic に限定する。
-- `CHANGES.md` の `## develop` に契約を記載する。`catch_unwind` を入れて挙動を変える場合は `[CHANGE]`、rustdoc のみで挙動を変えない場合は `[UPDATE]` とする。
+- `catch_unwind` は採用しない。理由は次の 3 点である。`shiguredo-rust` は `std::panic::catch_unwind` を許可がない限り使わないと定めている。`issues/closed/0029-bug-extern-c-callback-panic.md` でプロジェクトオーナーが FFI 境界での使用を許可しなかった。`skills/shiguredo-audio-device/SKILL.md` の「コールバックの契約」は、既に macOS / Linux の abort と Windows のワーカースレッド停止を契約として書いている。将来 `catch_unwind` を採用する場合は別 issue で扱う。
+- macOS / Linux の `frame_callback` / `playback_callback` はコード変更を行わず、panic 時にプロセスが abort する現状の挙動を rustdoc に書く。WASAPI のワーカースレッドも `catch_unwind` を追加せず、panic 時にスレッドが終了する現状の挙動を rustdoc に書く。
+- WASAPI の `join()` の `Err` は panic の発生を示す。`stop()` の戻り値は `()` のままとし、`Err` でも `audio_client.Stop()` を呼んでセッションを停止済みとして扱う（現行の `stop()` の動作を変えない）。rustdoc には「コールバックの panic は `stop()` では報告されない」と明記する。
+- rustdoc は `AudioCapture::new*` / `AudioPlayback::new*` に panic 禁止の契約と最終的な panic 時の挙動を書き、`AudioCaptureSession::stop` / `AudioPlaybackSession::stop` には panic が報告されないことを書く。`AudioCaptureSession::stop` / `AudioPlaybackSession::stop` の記述では、macOS / Linux ではプロセスが abort するため `stop()` は戻らず、Windows ではワーカースレッドが停止した後に `stop()` が `()` を返すことを区別する。`issues/0072-doc-public-api-contracts.md` と重複する panic の記述は、本 issue ではコールバック panic に限定する。
+- `CHANGES.md` の `## develop` の `### misc` に `[UPDATE]` で契約を記載する。挙動を変えないため `[CHANGE]` は使わない。
+- rustdoc の記述は `skills/shiguredo-audio-device/SKILL.md` の「コールバックの契約」と矛盾しないようにする。
 
 ## 完了条件
 
-- `catch_unwind` の採否が決まり、最終的な panic 時の挙動が rustdoc と `CHANGES.md` に明記されている。
-- rustdoc には、採否に応じた最終的な挙動が書かれている。`catch_unwind` を入れない場合は macOS / Linux の abort と Windows のワーカースレッド停止 (キャプチャは以後のコールバックが呼ばれない、再生は無音)、入れる場合は macOS / Linux の捕捉後の挙動と Windows のワーカースレッド停止が対象である。
-- `catch_unwind` を入れる場合、panic するコールバックを渡して `frame_callback` / `playback_callback` が panic せずに戻ることを単体テストで確認する。
+- rustdoc と `CHANGES.md` に、`catch_unwind` を採用しない前提での最終的な panic 時の挙動が明記されている。
+- rustdoc には、`AudioCapture::new*` / `AudioPlayback::new*` のコールバックについて、panic 禁止の契約と、panic 時の挙動（macOS / Linux はプロセスが abort する。Windows はワーカースレッドが停止し、キャプチャは以後のコールバックが呼ばれず、再生は無音になる）が書かれている。
+- `AudioCaptureSession::stop` / `AudioPlaybackSession::stop` の rustdoc には、コールバックの panic が `stop()` では報告されないこと、macOS / Linux では `stop()` が戻らないこと、Windows では `stop()` が `()` を返すことが書かれている。
+- `CHANGES.md` の `## develop` の `### misc` に `[UPDATE]` のエントリが追加されている。
+- rustdoc の panic の記述が `skills/shiguredo-audio-device/SKILL.md` の「コールバックの契約」と矛盾しない。
+- プラットフォーム間の挙動の差異が rustdoc に明示されている。
 - `cargo test --workspace` と `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` が通る。
-- プラットフォーム間で観測される挙動が一致しているか、差異が明示されている。
