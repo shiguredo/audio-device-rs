@@ -3,7 +3,7 @@
 - Created: 2026-11-02
 - Completed: {YYYY-MM-DD}
 - Branch: feature/refactor-remove-device-ffi-test-stubs
-- Polished: 2026-11-04
+- Polished: 2026-12-05
 
 ## 目的
 
