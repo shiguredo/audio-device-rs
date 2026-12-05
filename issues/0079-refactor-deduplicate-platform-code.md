@@ -3,7 +3,7 @@
 - Created: 2026-11-02
 - Completed: {YYYY-MM-DD}
 - Branch: feature/refactor-deduplicate-platform-code
-- Polished: 2026-11-04
+- Polished: 2026-12-05
 
 ## 目的
 
@@ -22,8 +22,8 @@
 
 ## 設計方針
 
-- C の共通構造体とアクセサ、`free_devices` を `audio.h` と共通実装へ寄せる。各バックエンド内で、capture / playback の開始処理を方向・category・コールバック群を引数に取る共通関数へ寄せる。
-- Rust の `FfiCaptureImpl` / `FfiPlaybackImpl` と `WasapiCaptureImpl` / `WasapiPlaybackImpl` は、それぞれの組でセッション管理・スレッド管理・停止処理を共通化する。trait とマクロは使わない方針を維持する。
+- C の共通構造体とアクセサ、`free_devices` を `audio.h` と共通実装へ寄せる。PulseAudio の source / sink 列挙コールバックを、デバイスタイプと既定チャンネル数を引数に取る共通関数へ寄せる。各バックエンド内で、capture / playback の開始処理を方向・category・コールバック群を引数に取る共通関数へ寄せる。
+- Rust の `FfiCaptureImpl` / `FfiPlaybackImpl` と `WasapiCaptureImpl` / `WasapiPlaybackImpl` は、それぞれの組でセッション管理・スレッド管理・停止処理・アクセサの共通部分を共通化する。trait とマクロは使わない方針を維持する。
 - 可視性を実際の利用範囲に合わせ、`*Impl` / `SendPtr` の命名と SAFETY コメント、`SendHandle` の doc コメントを実装に即した表現に直す。`AudioDeviceListInner` のフィールド破棄順は宣言順に依存しない形にする。
 - `AudioFrameOwned` の unsafe を除去し、`AudioFrame` のアクセサのライフタイムを修正する。
 - `examples/device_list.rs` と `examples/device_info.rs` のデバイス 1 件分の JSON 生成を共通モジュールへ寄せる。
@@ -36,4 +36,4 @@
 - `AudioDeviceListInner` の破棄順が宣言順に依存せず、`AudioDevice` に `Drop` を追加しても C 側デバイス配列の解放後にアクセスしないことが保証されている。
 - `AudioFrameOwned` の unsafe が不要になっている。
 - `examples/device_list.rs` と `examples/device_info.rs` のデバイス 1 件分の JSON 生成が共通モジュールに集約されている。
-- CI の全構成 (CoreAudio / PulseAudio / PipeWire / WASAPI) で `cargo fmt` / `cargo clippy --workspace --all-targets` / `cargo test --workspace` が通る。
+- CI と同じ feature 構成 (CoreAudio / PulseAudio / PipeWire / WASAPI) で `cargo fmt --all -- --check` / `cargo clippy --workspace --all-targets -- -D warnings` / `cargo test --workspace` が通る。
