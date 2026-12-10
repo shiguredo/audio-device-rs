@@ -280,7 +280,7 @@ Linux で USB オーディオデバイスが見えない場合の手順は、リ
 | バックエンド | 基準 | 単調性 |
 |-------------|------|--------|
 | CoreAudio | `AudioTimeStamp::mHostTime` (ホスト時刻) をマイクロ秒に変換した値 | ホスト時刻が無効なパケットは 0 になる |
-| PulseAudio | `CLOCK_MONOTONIC` から `pa_stream_get_latency()` を引いた録音時刻。揺らぎを避けるため直前パケットの音声時間で予測し、50 ms を超えてずれた場合だけ補正する | セッション内で狭義単調増加 |
+| PulseAudio | `CLOCK_MONOTONIC` から `pa_stream_get_latency()` を引いた録音時刻。揺らぎを避けるため直前パケットの音声時間で予測し、実測値との差を最大 1 ms/パケットで補正する | セッション内で狭義単調増加 |
 | PipeWire | `pw_buffer.time` (使えないビルドや 0 の場合は直前のバッファから補間、またはストリーム時刻) | セッション内で狭義単調増加 |
 | WASAPI | `IAudioCaptureClient::GetBuffer` の QPC 位置。使えない場合はデバイス位置から補間し、それも無理なら読み出し時刻 | セッション内で狭義単調増加 |
 

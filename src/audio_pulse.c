@@ -9,9 +9,11 @@
 
 #include "audio_pulse.h"
 
-// タイミング情報の揺らぎを吸収するため、直前のパケットから予測した時刻と
-// pa_stream_get_latency() から求めた時刻の差がこの値を超えた場合だけ補正する
-#define CAPTURE_TIMESTAMP_RESYNC_US 50000
+// 実測値との差をタイムスタンプへ反映する上限 (マイクロ秒)。
+// pa_stream_get_latency() の値は補間されるため、パケットごとの差に数 ms 以上の
+// 揺らぎがある。実測値との差をこの値に制限して徐々に補正し、タイムスタンプが
+// 急に飛ばないようにする。
+#define CAPTURE_TIMESTAMP_MAX_ADJUST_US 1000
 
 // AudioDevice 構造体
 struct AudioDevice {
@@ -366,9 +368,9 @@ static int64_t monotonic_time_us(void) {
 // `oldest_timestamp_us` は、コールバックの先頭で求めたバッファ内で最も古い
 // サンプルの録音時刻である。読み出し済みのバイト数 `read_bytes` だけ進んだ位置が、
 // このパケットの先頭フレームの録音時刻になる。ただし pa_stream_get_latency() の値は
-// 補間されるため、パケットごとの差に数 ms の揺らぎがある。そこで直前のパケットの
-// 音声時間から予測した時刻を基本にし、予測から大きく外れた場合だけ latency の値で
-// 補正する。タイミング情報を取得できない場合も、予測した時刻を使う。
+// 補間されるため、パケットごとの差に数 ms 以上の揺らぎがある。そこで直前のパケットの
+// 音声時間から予測した時刻を基本にし、実測値との差を CAPTURE_TIMESTAMP_MAX_ADJUST_US
+// に制限して徐々に補正する。タイミング情報を取得できない場合も、予測した時刻を使う。
 //
 // 戻り値は直前のパケットのタイムスタンプより必ず大きくなる。
 static int64_t capture_timestamp_us(struct AudioSession* session,
@@ -397,12 +399,13 @@ static int64_t capture_timestamp_us(struct AudioSession* session,
 
         if (has_measured_timestamp) {
             int64_t difference_us = measured_timestamp_us - timestamp_us;
-            if (difference_us > CAPTURE_TIMESTAMP_RESYNC_US ||
-                difference_us < -CAPTURE_TIMESTAMP_RESYNC_US) {
-                // オーバーフローなどで音声時間と録音時刻が大きくずれた場合は
-                // latency の値で補正する
-                timestamp_us = measured_timestamp_us;
+            if (difference_us > CAPTURE_TIMESTAMP_MAX_ADJUST_US) {
+                difference_us = CAPTURE_TIMESTAMP_MAX_ADJUST_US;
+            } else if (difference_us < -CAPTURE_TIMESTAMP_MAX_ADJUST_US) {
+                difference_us = -CAPTURE_TIMESTAMP_MAX_ADJUST_US;
             }
+            // 実測値との差を上限付きで反映し、タイムスタンプを滑らかに保つ
+            timestamp_us += difference_us;
         }
     } else {
         timestamp_us = monotonic_time_us();
